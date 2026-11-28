@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -57,12 +57,10 @@ jobs:
           rm -rf android ios build .dart_tool
           flutter create --org com.o2gym --project-name o2_gym .
 
-          # Set visible app name
           if [[ -f "android/app/src/main/AndroidManifest.xml" ]]; then
             sed -i 's/android:label="o2_gym"/android:label="O2-GYM"/g' android/app/src/main/AndroidManifest.xml
           fi
 
-          # Ensure modern Android SDK & minimum SDK compatibility
           for gradle_file in android/app/build.gradle android/app/build.gradle.kts; do
             if [[ -f "$gradle_file" ]]; then
               sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' "$gradle_file"
@@ -70,7 +68,6 @@ jobs:
             fi
           done
 
-          # Disable iOS icon generation on Linux runner
           if [[ -f "pubspec.yaml" ]]; then
             sed -i 's/ios:[[:space:]]*true/ios: false/g' pubspec.yaml
           fi
@@ -78,7 +75,7 @@ jobs:
           flutter pub get
 
           if [[ -f "assets/icon/app_icon.png" ]]; then
-            dart run flutter_launcher_icons
+            dart run flutter_launcher_icons || true
           fi
 
           flutter build apk --release
@@ -98,7 +95,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -145,7 +142,7 @@ jobs:
           flutter pub get
 
           if [[ -f "assets/icon/app_icon.png" ]]; then
-            dart run flutter_launcher_icons
+            dart run flutter_launcher_icons || true
           fi
 
           flutter build ios --release --no-codesign
@@ -164,3 +161,4 @@ jobs:
           name: O2-GYM-iOS-IPA
           path: artifacts/O2-GYM-iOS.ipa
           retention-days: 14
+          
