@@ -156,7 +156,7 @@ jobs:
           (cd "$IPA_STAGE" && zip -qry "${GITHUB_WORKSPACE}/artifacts/O2-GYM-iOS.ipa" Payload)
 
       - name: Upload iOS IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: O2-GYM-iOS-IPA
           path: artifacts/O2-GYM-iOS.ipa
