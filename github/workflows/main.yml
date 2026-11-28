@@ -2,79 +2,99 @@ name: Build O2-GYM (Android APK & iOS IPA)
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
+concurrency:
+  group: o2-gym-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build-android-apk:
+  build-android:
     name: Build Android APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: "17"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
-          channel: 'stable'
+          flutter-version: "3.24.5"
+          channel: stable
           cache: true
 
-      - name: Build O2-GYM Android APK
+      - name: Prepare project & build release APK
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
+
           SRC_DIR="."
-          if [ ! -f "pubspec.yaml" ] && [ -f "o2_gym_app/pubspec.yaml" ]; then
-            SRC_DIR="o2_gym_app"
-          elif [ ! -f "pubspec.yaml" ]; then
-            FOUND=$(find . -maxdepth 3 -name "pubspec.yaml" | head -n 1 | xargs dirname)
-            [ -n "$FOUND" ] && SRC_DIR="$FOUND"
+          if [[ ! -f "pubspec.yaml" ]]; then
+            FOUND_PUBSPEC="$(find . -maxdepth 3 -name "pubspec.yaml" | head -n 1 || true)"
+            if [[ -n "$FOUND_PUBSPEC" ]]; then
+              SRC_DIR="$(dirname "$FOUND_PUBSPEC")"
+            else
+              echo "Error: pubspec.yaml not found in repository."
+              exit 1
+            fi
           fi
 
-          mkdir -p /tmp/o2_gym_build
-          cp -r "$SRC_DIR"/* /tmp/o2_gym_build/ || true
+          WORK_DIR="/tmp/o2_gym_android"
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR"
+          cp -a "$SRC_DIR/." "$WORK_DIR/"
 
-          cd /tmp/o2_gym_build
+          cd "$WORK_DIR"
           rm -rf android ios build .dart_tool
           flutter create --org com.o2gym --project-name o2_gym .
 
-          sed -i 's/android:label="o2_gym"/android:label="O2-GYM"/g' android/app/src/main/AndroidManifest.xml || true
-
-          if [ -f "android/app/build.gradle" ]; then
-            sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle || true
-            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle || true
-          fi
-          if [ -f "android/app/build.gradle.kts" ]; then
-            sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle.kts || true
-            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle.kts || true
+          # Set visible app name
+          if [[ -f "android/app/src/main/AndroidManifest.xml" ]]; then
+            sed -i 's/android:label="o2_gym"/android:label="O2-GYM"/g' android/app/src/main/AndroidManifest.xml
           fi
 
-          sed -i 's/ios: true/ios: false/g' pubspec.yaml || true
+          # Ensure modern Android SDK & minimum SDK compatibility
+          for gradle_file in android/app/build.gradle android/app/build.gradle.kts; do
+            if [[ -f "$gradle_file" ]]; then
+              sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' "$gradle_file"
+              sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' "$gradle_file"
+            fi
+          done
+
+          # Disable iOS icon generation on Linux runner
+          if [[ -f "pubspec.yaml" ]]; then
+            sed -i 's/ios:[[:space:]]*true/ios: false/g' pubspec.yaml
+          fi
 
           flutter pub get
 
-          if [ -f "assets/icon/app_icon.png" ]; then
-            dart run flutter_launcher_icons || true
+          if [[ -f "assets/icon/app_icon.png" ]]; then
+            dart run flutter_launcher_icons
           fi
 
           flutter build apk --release
-          mkdir -p "$GITHUB_WORKSPACE/build_out"
-          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/build_out/O2-GYM-release.apk"
 
-      - name: Upload O2-GYM APK artifact
+          mkdir -p "${GITHUB_WORKSPACE}/artifacts"
+          cp build/app/outputs/flutter-apk/app-release.apk "${GITHUB_WORKSPACE}/artifacts/O2-GYM-release.apk"
+
+      - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: O2-GYM-Android-APK
-          path: build_out/O2-GYM-release.apk
+          path: artifacts/O2-GYM-release.apk
+          retention-days: 14
 
-  build-ios-ipa:
-    name: Build Installable iOS IPA
+  build-ios:
+    name: Build iOS IPA
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -83,50 +103,64 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
-          channel: 'stable'
+          flutter-version: "3.24.5"
+          channel: stable
           cache: true
 
-      - name: Build O2-GYM iOS IPA (Payload package)
+      - name: Prepare project & build iOS IPA
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
+
           SRC_DIR="."
-          if [ ! -f "pubspec.yaml" ] && [ -f "o2_gym_app/pubspec.yaml" ]; then
-            SRC_DIR="o2_gym_app"
-          elif [ ! -f "pubspec.yaml" ]; then
-            FOUND=$(find . -maxdepth 3 -name "pubspec.yaml" | head -n 1 | xargs dirname)
-            [ -n "$FOUND" ] && SRC_DIR="$FOUND"
+          if [[ ! -f "pubspec.yaml" ]]; then
+            FOUND_PUBSPEC="$(find . -maxdepth 3 -name "pubspec.yaml" | head -n 1 || true)"
+            if [[ -n "$FOUND_PUBSPEC" ]]; then
+              SRC_DIR="$(dirname "$FOUND_PUBSPEC")"
+            else
+              echo "Error: pubspec.yaml not found in repository."
+              exit 1
+            fi
           fi
 
-          mkdir -p /tmp/o2_gym_ios
-          cp -r "$SRC_DIR"/* /tmp/o2_gym_ios/ || true
+          WORK_DIR="/tmp/o2_gym_ios"
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR"
+          cp -a "$SRC_DIR/." "$WORK_DIR/"
 
-          cd /tmp/o2_gym_ios
+          cd "$WORK_DIR"
           rm -rf android ios build .dart_tool
           flutter create --org com.o2gym --project-name o2_gym .
 
-          # Set iOS Display Name & Camera/Photo Library usage descriptions in Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName O2-GYM" ios/Runner/Info.plist ||           /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string O2-GYM" ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'يحتاج تطبيق O2-GYM للوصول إلى الكاميرا لالتقاط صورة شخصية للمشترك.'" ios/Runner/Info.plist || true
-          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'يحتاج تطبيق O2-GYM للوصول إلى معرض الصور لاختيار صورة شخصية للمشترك.'" ios/Runner/Info.plist || true
+          INFO_PLIST="ios/Runner/Info.plist"
+          if [[ -f "$INFO_PLIST" ]]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName O2-GYM" "$INFO_PLIST" 2>/dev/null || \
+              /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string O2-GYM" "$INFO_PLIST"
+            /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 'يحتاج تطبيق O2-GYM للوصول إلى الكاميرا لالتقاط صورة شخصية للمشترك.'" "$INFO_PLIST" 2>/dev/null || \
+              /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'يحتاج تطبيق O2-GYM للوصول إلى الكاميرا لالتقاط صورة شخصية للمشترك.'" "$INFO_PLIST"
+            /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription 'يحتاج تطبيق O2-GYM للوصول إلى معرض الصور لاختيار صورة شخصية للمشترك.'" "$INFO_PLIST" 2>/dev/null || \
+              /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'يحتاج تطبيق O2-GYM للوصول إلى معرض الصور لاختيار صورة شخصية للمشترك.'" "$INFO_PLIST"
+          fi
 
           flutter pub get
 
-          if [ -f "assets/icon/app_icon.png" ]; then
-            dart run flutter_launcher_icons || true
+          if [[ -f "assets/icon/app_icon.png" ]]; then
+            dart run flutter_launcher_icons
           fi
 
           flutter build ios --release --no-codesign
 
-          # Package Runner.app into Payload/Runner.app -> O2-GYM-iOS.ipa
-          mkdir -p /tmp/ipa_pack/Payload
-          cp -r build/ios/iphoneos/Runner.app /tmp/ipa_pack/Payload/
-          cd /tmp/ipa_pack
-          mkdir -p "$GITHUB_WORKSPACE/build_out"
-          zip -r "$GITHUB_WORKSPACE/build_out/O2-GYM-iOS.ipa" Payload
+          IPA_STAGE="/tmp/o2_gym_ipa_stage"
+          rm -rf "$IPA_STAGE"
+          mkdir -p "$IPA_STAGE/Payload"
+          cp -R build/ios/iphoneos/Runner.app "$IPA_STAGE/Payload/"
+
+          mkdir -p "${GITHUB_WORKSPACE}/artifacts"
+          (cd "$IPA_STAGE" && zip -qry "${GITHUB_WORKSPACE}/artifacts/O2-GYM-iOS.ipa" Payload)
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: O2-GYM-iOS-IPA
-          path: build_out/O2-GYM-iOS.ipa
+          path: artifacts/O2-GYM-iOS.ipa
+          retention-days: 14
