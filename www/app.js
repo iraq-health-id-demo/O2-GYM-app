@@ -61,6 +61,57 @@ function photoFromFile(file, size = 200) {
     img.src = url;
   });
 }
+/* التقاط صورة بالكاميرا أو اختيارها من المعرض (نافذة #photoUI) */
+let photoCb = null, camStream = null, camFacing = 'user';
+function stopCamera() { if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; } }
+function closePhotoUI() {
+  stopCamera();
+  $('#photoUI').hidden = true; $('#camView').hidden = true; $('#photoMenu').hidden = false; photoCb = null;
+}
+function choosePhoto(cb) {
+  photoCb = cb;
+  $('#photoMenu').hidden = false; $('#camView').hidden = true; $('#photoUI').hidden = false;
+}
+async function startCamera() {
+  stopCamera();
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: camFacing, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false
+    });
+    const v = $('#camVideo');
+    v.srcObject = camStream; v.classList.toggle('mirror', camFacing === 'user');
+    await v.play();
+    $('#photoMenu').hidden = true; $('#camView').hidden = false;
+  } catch (e) {
+    stopCamera();
+    toast('تعذّر فتح الكاميرا. فعّل إذن الكاميرا للتطبيق أو اختر من المعرض');
+  }
+}
+function snapPhoto() {
+  const v = $('#camVideo'); if (!v.videoWidth) return;
+  const size = 200, c = document.createElement('canvas'); c.width = c.height = size;
+  const s = Math.min(v.videoWidth, v.videoHeight);
+  c.getContext('2d').drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, size, size);
+  const url = c.toDataURL('image/jpeg', 0.78), cb = photoCb;
+  closePhotoUI(); if (cb) cb(url);
+}
+$('#photoUI').onclick = e => { if (e.target.id === 'photoUI') closePhotoUI(); };
+$('#pmCamera').onclick = () => {
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) startCamera();
+  else $('#photoCapture').click();               // متصفح قديم: يفتح تطبيق الكاميرا الأصلي
+};
+$('#pmGallery').onclick = () => $('#photoGallery').click();
+$('#pmCancel').onclick = closePhotoUI;
+$('#camSnap').onclick = snapPhoto;
+$('#camFlip').onclick = () => { camFacing = camFacing === 'user' ? 'environment' : 'user'; startCamera(); };
+$('#camCancel').onclick = closePhotoUI;
+for (const id of ['#photoGallery', '#photoCapture']) {
+  $(id).onchange = async e => {
+    const f = e.target.files[0], cb = photoCb; e.target.value = '';
+    if (!f || !cb) return;
+    try { const url = await photoFromFile(f); closePhotoUI(); cb(url); } catch (err) { toast('تعذّر قراءة الصورة'); }
+  };
+}
 const safePhoto = p => (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(p || '') ? p : '');
 const avatar = m => `<div class="avatar">${safePhoto(m.photo) ? `<img src="${safePhoto(m.photo)}" alt="">` : esc(m.name.trim().charAt(0))}</div>`;
 const dayLabel = n => n === 1 ? 'يوم' : n === 2 ? 'يومين' : (n >= 3 && n <= 10) ? n + ' أيام' : n + ' يوماً';
@@ -250,13 +301,8 @@ function setAddPhoto(p) {
   $('#addPhotoBtn').innerHTML = p ? `<img src="${p}" alt="">` : '<span>📷<small>إضافة صورة</small></span>';
   $('#addPhotoDel').hidden = !p;
 }
-$('#addPhotoBtn').onclick = () => $('#addPhotoFile').click();
+$('#addPhotoBtn').onclick = () => choosePhoto(setAddPhoto);
 $('#addPhotoDel').onclick = () => setAddPhoto('');
-$('#addPhotoFile').onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
-  try { setAddPhoto(await photoFromFile(f)); } catch (err) { toast('تعذّر قراءة الصورة'); }
-  e.target.value = '';
-};
 setAddPhoto('');
 
 $('#addForm').onsubmit = e => {
@@ -327,7 +373,6 @@ function openDetail(id) {
       <div class="photo-field">
         <button type="button" class="photo-pick" id="edPhotoBtn"></button>
         <button type="button" class="link-btn" id="edPhotoDel" hidden>حذف الصورة</button>
-        <input type="file" id="edPhotoFile" accept="image/*" hidden>
       </div>
       <label>الاسم<input class="input" id="edName" value="${esc(m.name)}"></label>
       <label>الهاتف<input class="input" id="edPhone" type="tel" value="${esc(m.phone)}"></label>
@@ -346,122 +391,4 @@ function openDetail(id) {
     <button class="btn" onclick="closeSheet()">إغلاق</button>`);
   $('#edSave').onclick = () => {
     const n = $('#edName').value.trim(); if (!n) return toast('الاسم مطلوب');
-    m.name = n; m.phone = $('#edPhone').value.trim(); m.age = $('#edAge').value; m.notes = $('#edNotes').value.trim();
-    save(); closeSheet(); renderList(); toast('تم الحفظ ✅');
-  };
-  $('#edDel').onclick = () => {
-    if (!confirm('حذف المشترك «' + m.name + '» نهائياً؟')) return;
-    members = members.filter(x => x.id !== m.id); save(); closeSheet(); renderList(); renderAlerts(); toast('تم الحذف');
-  };
-  $('[data-renew-sheet]').onclick = () => openRenew(m.id);
-  if ($('#edWa')) $('#edWa').onclick = () => sendWA(m.id);
-  // الصورة تُحفظ فور اختيارها أو حذفها
-  const paint = () => {
-    $('#edPhotoBtn').innerHTML = ph ? `<img src="${ph}" alt="">` : '<span>📷<small>إضافة صورة</small></span>';
-    $('#edPhotoDel').hidden = !ph;
-  };
-  const commitPhoto = next => {
-    const old = m.photo; m.photo = next;
-    if (!save()) { m.photo = old; return false; }
-    ph = next; paint(); renderList(); renderAlerts(); return true;
-  };
-  $('#edPhotoBtn').onclick = () => $('#edPhotoFile').click();
-  $('#edPhotoFile').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    try { if (commitPhoto(await photoFromFile(f))) toast('تم حفظ الصورة ✅'); } catch (err) { toast('تعذّر قراءة الصورة'); }
-    e.target.value = '';
-  };
-  $('#edPhotoDel').onclick = () => { if (commitPhoto('')) toast('تم حذف الصورة'); };
-  paint();
-}
-window.closeSheet = closeSheet;
-
-/* ---------- الإعدادات ---------- */
-$('#warnDays').value = settings.warnDays;
-$('#warnDays').onchange = e => {
-  settings.warnDays = Math.max(1, Math.min(30, +e.target.value || 3));
-  saveSettings(); renderList(); renderAlerts(); toast('تم الحفظ');
-};
-
-/* إعدادات رسائل واتساب */
-const waFields = { waGym: '#waGym', waCC: '#waCC', tplSoon: '#tplSoon', tplExpired: '#tplExpired' };
-function fillWaFields() { for (const k in waFields) $(waFields[k]).value = settings[k]; waPreview(); }
-for (const k in waFields) {
-  $(waFields[k]).oninput = e => { settings[k] = e.target.value; saveSettings(); waPreview(); };
-}
-$('#waReset').onclick = () => {
-  if (!confirm('استرجاع الرسائل الافتراضية؟')) return;
-  Object.assign(settings, { tplSoon: WA_DEFAULTS.tplSoon, tplExpired: WA_DEFAULTS.tplExpired });
-  saveSettings(); fillWaFields(); toast('تم الاسترجاع');
-};
-fillWaFields();
-
-$('#exportBtn').onclick = async () => {
-  const name = 'o2-gym-backup-' + today() + '.json';
-  const blob = new Blob([JSON.stringify({ app: 'O2-GYM', exported: new Date().toISOString(), members }, null, 2)], { type: 'application/json' });
-  // داخل تطبيق APK / iOS نستخدم نافذة المشاركة (حفظ في الملفات / واتساب / البريد) بدل التنزيل المباشر
-  if (window.Capacitor && navigator.canShare) {
-    try {
-      const file = new File([blob], name, { type: 'application/json' });
-      if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'O2-GYM backup' }); return; }
-    } catch (err) { if (err && err.name === 'AbortError') return; }
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-};
-$('#importFile').onchange = async e => {
-  const file = e.target.files[0]; if (!file) return;
-  try {
-    const data = JSON.parse(await file.text());
-    const arr = Array.isArray(data) ? data : data.members;
-    if (!Array.isArray(arr) || !arr.every(x => x && x.name && x.start && x.end)) throw 0;
-    if (!confirm('سيتم استبدال البيانات الحالية بـ ' + arr.length + ' مشترك. متابعة؟')) return;
-    members = arr.map(x => ({ id: x.id || uid(), history: [], ...x })); save(); renderList(); toast('تم الاستيراد ✅');
-  } catch (err) { toast('ملف غير صالح'); }
-  e.target.value = '';
-};
-
-/* ---------- إشعارات الهاتف ---------- */
-function notifyExpired() {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const n = members.filter(m => status(m).k !== 'ok').length;
-  if (!n) return;
-  const key = 'o2gym.lastNotify';
-  if (localStorage.getItem(key) === today()) return;
-  localStorage.setItem(key, today());
-  const opts = { body: `${n} مشترك بحاجة إلى تجديد الاشتراك`, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'o2gym' };
-  navigator.serviceWorker?.getRegistration().then(r => r ? r.showNotification('O2-GYM', opts) : new Notification('O2-GYM', opts));
-}
-$('#notifBtn').onclick = async () => {
-  if (!('Notification' in window)) return toast('المتصفح لا يدعم الإشعارات');
-  const p = await Notification.requestPermission();
-  toast(p === 'granted' ? 'تم تفعيل الإشعارات ✅' : 'لم يتم السماح بالإشعارات');
-  notifyExpired();
-};
-
-/* ---------- التثبيت و Service Worker ---------- */
-let deferred;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('#installBtn').hidden = false; });
-$('#installBtn').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('#installBtn').hidden = true; };
-window.addEventListener('appinstalled', () => $('#installBtn').hidden = true);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-
-/* ---------- واجهة البدء ---------- */
-(function splashScreen() {
-  const el = $('#splash'); if (!el) return;
-  const hideNative = () => { try { window.Capacitor.Plugins.SplashScreen.hide(); } catch (e) {} };
-  const img = el.querySelector('img');
-  // نُخفي شاشة البدء الأصلية بعد أن تجهز الصورة داخل التطبيق لتبدو الشاشتان كواحدة
-  (img.decode ? img.decode() : Promise.resolve()).catch(() => {}).then(hideNative);
-  setTimeout(hideNative, 1500);
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 800); }, 2300);
-})();
-
-/* ---------- تشغيل ---------- */
-renderList(); renderAlerts(); notifyExpired();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderList(); renderAlerts(); } });
-
-// للاختبار
-window.__o2 = { addMonths, daysLeft, status };
+    m.name = n; m.phone = $('#edPhone').value.trim(); m.age = $('#edAge').value; m.notes = $('#edNotes').value
