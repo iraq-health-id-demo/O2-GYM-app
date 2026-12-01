@@ -53,7 +53,6 @@
       <div class="photo-field">
         <button type="button" class="photo-pick" id="addPhotoBtn"></button>
         <button type="button" class="link-btn" id="addPhotoDel" hidden>حذف الصورة</button>
-        <input type="file" id="addPhotoFile" accept="image/*" hidden>
       </div>
       <label>الاسم الكامل *<input class="input" name="name" required></label>
       <label>رقم الهاتف (واتساب)<input class="input" name="phone" type="tel" inputmode="tel" placeholder="07701234567"></label>
@@ -137,6 +136,27 @@
 
 <div id="sheet" class="sheet" hidden>
   <div class="sheet-body" id="sheetBody"></div>
+</div>
+<!-- اختيار الصورة الشخصية: كاميرا أو معرض -->
+<div id="photoUI" class="photo-ui" hidden>
+  <div class="pm-card">
+    <div id="photoMenu">
+      <h3>الصورة الشخصية</h3>
+      <button type="button" class="btn primary" id="pmCamera">📸 التقاط صورة الآن</button>
+      <button type="button" class="btn" id="pmGallery">🖼️ اختيار من المعرض</button>
+      <button type="button" class="btn" id="pmCancel">إلغاء</button>
+    </div>
+    <div id="camView" hidden>
+      <video id="camVideo" playsinline muted autoplay></video>
+      <div class="cam-bar">
+        <button type="button" class="cam-btn" id="camFlip" aria-label="قلب الكاميرا">🔄</button>
+        <button type="button" class="cam-snap" id="camSnap" aria-label="التقاط"></button>
+        <button type="button" class="cam-btn" id="camCancel" aria-label="إلغاء">✖</button>
+      </div>
+    </div>
+  </div>
+  <input type="file" id="photoGallery" accept="image/*" hidden>
+  <input type="file" id="photoCapture" accept="image/*" capture="user" hidden>
 </div>
 <div id="toast" class="toast" hidden></div>
 
