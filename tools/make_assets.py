@@ -95,3 +95,4 @@ sp.save(os.path.join(AST, 'splash-dark.png'))
 brand.save(os.path.join(WWW, 'splash.jpg'), quality=88, optimize=True, progressive=True)
 scale_w(WORD, 560).save(os.path.join(WWW, 'icons', 'logo.png'), optimize=True)
 print('done')
+    
