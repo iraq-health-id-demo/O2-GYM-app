@@ -28,6 +28,7 @@ jobs:
       - name: Create Android project
         run: |
           [ -d android ] || npx cap add android
+          sh tools/android-permissions.sh
           npx capacitor-assets generate --android
           npx cap sync android
 
