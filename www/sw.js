@@ -1,4 +1,4 @@
-const CACHE = 'o2-gym-v3';
+const CACHE = 'o2-gym-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'splash.jpg',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
   'icons/apple-touch-icon.png', 'icons/logo.png'];
