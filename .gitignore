@@ -1,6 +1,0 @@
-node_modules/
-# مجلدات android و ios تُولَّد تلقائياً بواسطة Capacitor (npx cap add ...)
-android/
-ios/
-*.log
-.DS_Store
