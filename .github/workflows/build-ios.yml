@@ -19,6 +19,7 @@ jobs:
       - name: Create iOS project
         run: |
           [ -d ios ] || npx cap add ios
+          sh tools/ios-permissions.sh
           npx capacitor-assets generate --ios
           npx cap sync ios
 
